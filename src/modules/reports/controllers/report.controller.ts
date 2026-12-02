@@ -73,6 +73,29 @@ const AVAILABLE_REPORT_TYPES = {
         max_period_days: MAX_REPORT_PERIOD_DAYS,
       },
     },
+    {
+      type: "availability",
+      aliases: [
+        "availability",
+        "disponibilidade",
+        "saude",
+        "saúde",
+        "disponibilidade_saude",
+        "saude_estacoes",
+        "estacoes",
+        "estações",
+        "health",
+        "uptime",
+      ],
+      name: "Relatório de Disponibilidade e Saúde das Estações",
+      description:
+        "Consolida disponibilidade operacional (Online, Offline, Com Alerta), total de leituras, ocorrências/falhas registradas e última comunicação por estação.",
+      filters: {
+        optional: ["station_id", "property_id", "from", "to"],
+        default_period_days: DEFAULT_REPORT_PERIOD_DAYS,
+        max_period_days: MAX_REPORT_PERIOD_DAYS,
+      },
+    },
   ],
 };
 

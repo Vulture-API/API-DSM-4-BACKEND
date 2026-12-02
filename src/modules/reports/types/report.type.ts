@@ -1,4 +1,5 @@
-export type CanonicalReportType = "history" | "forecast" | "alerts";
+export type CanonicalReportType =
+  "history" | "forecast" | "alerts" | "availability";
 
 export type ReportType =
   | CanonicalReportType
@@ -13,7 +14,11 @@ export type ReportType =
   | "tempo"
   | "alertas"
   | "ocorrencias"
-  | "ocorrências";
+  | "ocorrências"
+  | "disponibilidade"
+  | "saude"
+  | "saúde"
+  | "health";
 
 export type GenerateReportInput = {
   type: string;
@@ -111,5 +116,47 @@ export type AlertsReport = {
   alerts: AlertReportItem[];
 };
 
+export type StationAvailabilityStatus = "Online" | "Offline" | "Com alerta";
+
+export type StationAvailabilityItem = {
+  station_id: number;
+  station_name: string;
+  property_id: number;
+  property_name: string;
+  current_status: StationAvailabilityStatus;
+  last_communication_at: string | null;
+  total_readings: number;
+  total_occurrences: number;
+  communication_failures: number;
+  out_of_range_occurrences: number;
+  total_alerts: number;
+  online_minutes: number;
+  offline_minutes: number;
+  alert_minutes: number;
+  online_percentage: number;
+  offline_percentage: number;
+  alert_percentage: number;
+};
+
+export type AvailabilitySummary = {
+  total_stations: number;
+  online_stations: number;
+  offline_stations: number;
+  alert_stations: number;
+  avg_online_percentage: number;
+  total_readings: number;
+  total_occurrences: number;
+};
+
+export type AvailabilityReport = {
+  report_type: "availability";
+  generated_at: string;
+  period: { from: string; to: string };
+  station: { id: number; name: string } | null;
+  property: { id: number; name: string } | null;
+  summary: AvailabilitySummary;
+  stations: StationAvailabilityItem[];
+};
+
 export type MeteorologicalReport =
-  HistoryReport | ForecastReport | AlertsReport;
+  HistoryReport | ForecastReport | AlertsReport | AvailabilityReport;

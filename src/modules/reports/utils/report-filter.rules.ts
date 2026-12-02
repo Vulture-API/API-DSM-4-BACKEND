@@ -47,6 +47,14 @@ const REPORT_TYPE_ALIASES: Record<string, CanonicalReportType> = {
   alerts: "alerts",
   alertas: "alerts",
   ocorrencias: "alerts",
+  availability: "availability",
+  disponibilidade: "availability",
+  saude: "availability",
+  disponibilidade_saude: "availability",
+  saude_estacoes: "availability",
+  estacoes: "availability",
+  health: "availability",
+  uptime: "availability",
 };
 
 /** Resolved period boundaries in Date and UTC Unix seconds. */

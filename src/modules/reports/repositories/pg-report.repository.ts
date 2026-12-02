@@ -9,14 +9,19 @@ import { FORECAST_MAX_DAYS } from "@/modules/forecast/providers/cached-forecast.
 import type { ForecastProvider } from "@/modules/forecast/providers/forecast.provider.js";
 import type {
   ReportAlertFilters,
+  ReportAlertIntervalRow,
   ReportAlertRow,
+  ReportAvailabilityStationRow,
   ReportForecastQuery,
   ReportForecastRow,
+  ReportOccurrenceRow,
   ReportPropertyInfo,
   ReportQueryFilters,
   ReportReadingRow,
   ReportRepository,
+  ReportScopeFilters,
   ReportStationInfo,
+  ReportStationReadingCountRow,
 } from "@/modules/reports/repositories/report.repository.js";
 
 export type ReportForecastErrorContext = ReportForecastQuery;
@@ -60,6 +65,36 @@ type PgAlertRow = {
   reading_value: number | string;
   triggered_at: Date | string;
   status: "pending" | "acknowledged";
+};
+
+type PgAvailabilityStationRow = {
+  id: number | string;
+  name: string;
+  property_id: number | string;
+  property_name: string;
+  last_communication_at: Date | string | null;
+  active_alerts: number | string;
+};
+
+type PgStationReadingCountRow = {
+  station_id: number | string;
+  total_readings: number | string;
+};
+
+type PgOccurrenceRow = {
+  id: number | string;
+  station_id: number | string;
+  type: "COMMUNICATION_FAILURE" | "OUT_OF_RANGE";
+  status: "OPEN" | "RESOLVED";
+  detected_at: Date | string;
+  resolved_at: Date | string | null;
+};
+
+type PgAlertIntervalRow = {
+  id: number | string;
+  station_id: number | string;
+  triggered_at: Date | string;
+  acknowledged_at: Date | string | null;
 };
 
 function toIsoUtc(value: Date | string): string {
@@ -140,6 +175,78 @@ const ALERTS_SQL = `
     AND ($4::int IS NULL OR st.property_id = $4::int)
     AND /* scope */
   ORDER BY ta.triggered_at DESC, ta.id DESC
+`;
+
+const STATIONS_FOR_AVAILABILITY_SQL = `
+  SELECT
+    st.id,
+    st.name,
+    st.property_id,
+    p.name AS property_name,
+    st.last_communication_at,
+    COUNT(ta.id) FILTER (WHERE ta.acknowledged_at IS NULL)::int AS active_alerts
+  FROM stations st
+  JOIN properties p ON p.id = st.property_id
+  LEFT JOIN sensors s ON s.station_id = st.id
+  LEFT JOIN alert_configs ac ON ac.sensor_id = s.id
+  LEFT JOIN triggered_alerts ta
+    ON ta.alert_config_id = ac.id AND ta.acknowledged_at IS NULL
+  WHERE ($1::int IS NULL OR st.id = $1::int)
+    AND ($2::int IS NULL OR st.property_id = $2::int)
+    AND /* scope */
+  GROUP BY st.id, st.name, st.property_id, p.name, st.last_communication_at
+  ORDER BY st.name ASC, st.id ASC
+`;
+
+const STATION_READING_COUNTS_SQL = `
+  SELECT
+    s.station_id,
+    COUNT(r.id)::int AS total_readings
+  FROM readings r
+  JOIN sensors s ON s.id = r.sensor_id
+  JOIN stations st ON st.id = s.station_id
+  WHERE r.unix_time >= $1::bigint
+    AND r.unix_time <= $2::bigint
+    AND ($3::int IS NULL OR s.station_id = $3::int)
+    AND ($4::int IS NULL OR st.property_id = $4::int)
+    AND /* scope */
+  GROUP BY s.station_id
+`;
+
+const STATION_OCCURRENCES_SQL = `
+  SELECT
+    o.id,
+    o.station_id,
+    o.type,
+    o.status,
+    o.detected_at,
+    o.resolved_at
+  FROM occurrences o
+  JOIN stations st ON st.id = o.station_id
+  WHERE o.detected_at <= ($2::timestamptz AT TIME ZONE 'UTC')
+    AND (o.resolved_at IS NULL OR o.resolved_at >= ($1::timestamptz AT TIME ZONE 'UTC'))
+    AND ($3::int IS NULL OR o.station_id = $3::int)
+    AND ($4::int IS NULL OR st.property_id = $4::int)
+    AND /* scope */
+  ORDER BY o.detected_at ASC, o.id ASC
+`;
+
+const STATION_ALERT_INTERVALS_SQL = `
+  SELECT
+    ta.id,
+    st.id AS station_id,
+    ta.triggered_at,
+    ta.acknowledged_at
+  FROM triggered_alerts ta
+  JOIN alert_configs ac ON ac.id = ta.alert_config_id
+  JOIN sensors s ON s.id = ac.sensor_id
+  JOIN stations st ON st.id = s.station_id
+  WHERE ta.triggered_at <= ($2::timestamptz AT TIME ZONE 'UTC')
+    AND (ta.acknowledged_at IS NULL OR ta.acknowledged_at >= ($1::timestamptz AT TIME ZONE 'UTC'))
+    AND ($3::int IS NULL OR st.id = $3::int)
+    AND ($4::int IS NULL OR st.property_id = $4::int)
+    AND /* scope */
+  ORDER BY ta.triggered_at ASC, ta.id ASC
 `;
 
 /**
@@ -265,5 +372,102 @@ export class PgReportRepository implements ReportRepository {
       this.onForecastError?.(error, query);
       throw new ForecastUnavailableError({ cause: error });
     }
+  }
+
+  async getStationsForAvailability(
+    filters: ReportScopeFilters,
+  ): Promise<ReportAvailabilityStationRow[]> {
+    const result = await this.database.query<PgAvailabilityStationRow>(
+      ...scopedQuery(
+        STATIONS_FOR_AVAILABILITY_SQL,
+        [filters.station_id ?? null, filters.property_id ?? null],
+        "st.property_id",
+      ),
+    );
+
+    return result.rows.map((row) => ({
+      id: Number(row.id),
+      name: row.name,
+      property_id: Number(row.property_id),
+      property_name: row.property_name,
+      last_communication_at: row.last_communication_at
+        ? toIsoUtc(row.last_communication_at)
+        : null,
+      active_alerts: Number(row.active_alerts),
+    }));
+  }
+
+  async getStationReadingCounts(
+    filters: ReportQueryFilters,
+  ): Promise<ReportStationReadingCountRow[]> {
+    const result = await this.database.query<PgStationReadingCountRow>(
+      ...scopedQuery(
+        STATION_READING_COUNTS_SQL,
+        [
+          filters.from_unix,
+          filters.to_unix,
+          filters.station_id ?? null,
+          filters.property_id ?? null,
+        ],
+        "st.property_id",
+      ),
+    );
+
+    return result.rows.map((row) => ({
+      station_id: Number(row.station_id),
+      total_readings: Number(row.total_readings),
+    }));
+  }
+
+  async getStationOccurrences(
+    filters: ReportAlertFilters,
+  ): Promise<ReportOccurrenceRow[]> {
+    const result = await this.database.query<PgOccurrenceRow>(
+      ...scopedQuery(
+        STATION_OCCURRENCES_SQL,
+        [
+          filters.from_date.toISOString(),
+          filters.to_date.toISOString(),
+          filters.station_id ?? null,
+          filters.property_id ?? null,
+        ],
+        "st.property_id",
+      ),
+    );
+
+    return result.rows.map((row) => ({
+      id: Number(row.id),
+      station_id: Number(row.station_id),
+      type: row.type,
+      status: row.status,
+      detected_at: toIsoUtc(row.detected_at),
+      resolved_at: row.resolved_at ? toIsoUtc(row.resolved_at) : null,
+    }));
+  }
+
+  async getStationAlertIntervals(
+    filters: ReportAlertFilters,
+  ): Promise<ReportAlertIntervalRow[]> {
+    const result = await this.database.query<PgAlertIntervalRow>(
+      ...scopedQuery(
+        STATION_ALERT_INTERVALS_SQL,
+        [
+          filters.from_date.toISOString(),
+          filters.to_date.toISOString(),
+          filters.station_id ?? null,
+          filters.property_id ?? null,
+        ],
+        "st.property_id",
+      ),
+    );
+
+    return result.rows.map((row) => ({
+      id: Number(row.id),
+      station_id: Number(row.station_id),
+      triggered_at: toIsoUtc(row.triggered_at),
+      acknowledged_at: row.acknowledged_at
+        ? toIsoUtc(row.acknowledged_at)
+        : null,
+    }));
   }
 }

@@ -528,9 +528,19 @@ export function buildApp(options: BuildAppOptions = {}) {
               error,
             ),
         );
-      reports.register(buildReportRoutes(reportRepository, options.clock), {
-        prefix: "/api/reports",
-      });
+      const reportOfflineThreshold =
+        options.stationOfflineThresholdMinutes ??
+        env.STATION_OFFLINE_THRESHOLD_MINUTES;
+      reports.register(
+        buildReportRoutes(
+          reportRepository,
+          options.clock,
+          reportOfflineThreshold,
+        ),
+        {
+          prefix: "/api/reports",
+        },
+      );
     });
     app.register(async (alerts) => {
       alerts.setErrorHandler(handleError);
