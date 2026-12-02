@@ -1,8 +1,5 @@
 export type CanonicalReportType =
-  | "history"
-  | "forecast"
-  | "alerts"
-  | "availability";
+  "history" | "forecast" | "alerts" | "availability";
 
 export type ReportType =
   | CanonicalReportType
@@ -162,7 +159,4 @@ export type AvailabilityReport = {
 };
 
 export type MeteorologicalReport =
-  | HistoryReport
-  | ForecastReport
-  | AlertsReport
-  | AvailabilityReport;
+  HistoryReport | ForecastReport | AlertsReport | AvailabilityReport;

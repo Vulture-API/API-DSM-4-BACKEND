@@ -251,7 +251,10 @@ export class InMemoryReportRepository implements ReportRepository {
       ) {
         return false;
       }
-      if (allowedStationIds !== null && !allowedStationIds.has(occ.station_id)) {
+      if (
+        allowedStationIds !== null &&
+        !allowedStationIds.has(occ.station_id)
+      ) {
         return false;
       }
       return true;
