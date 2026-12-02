@@ -318,7 +318,7 @@ describe("integracao em memoria das rotas de relatorios (/api/reports)", () => {
       url: "/api/reports/types",
     });
     expect(catalog.statusCode).toBe(200);
-    expect(catalog.json().types).toHaveLength(3);
+    expect(catalog.json().types).toHaveLength(4);
   });
 
   it("consolida resumo multi-sensor, chuva acumulada e ordenacao crescente no relatorio history", async () => {
@@ -677,6 +677,13 @@ describe("integracao em memoria das rotas de relatorios (/api/reports)", () => {
           max_period_days: 366,
         }),
       }),
+      expect.objectContaining({
+        type: "availability",
+        filters: expect.objectContaining({
+          default_period_days: 7,
+          max_period_days: 366,
+        }),
+      }),
     ]);
   });
 
@@ -899,6 +906,6 @@ describe("integracao de GET /api/reports com controle de acesso habilitado", () 
       headers: { authorization: `Bearer ${tokenPermitido}` },
     });
     expect(allowedTypes.statusCode).toBe(200);
-    expect(allowedTypes.json().types).toHaveLength(3);
+    expect(allowedTypes.json().types).toHaveLength(4);
   });
 });
