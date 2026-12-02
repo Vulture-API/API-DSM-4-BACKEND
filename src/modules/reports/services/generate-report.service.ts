@@ -9,6 +9,7 @@ import type {
 import type {
   AlertReportItem,
   AlertsReport,
+  AvailabilityReport,
   ForecastDayItem,
   ForecastReport,
   GenerateReportInput,
@@ -17,6 +18,10 @@ import type {
   HistorySensorSummary,
   MeteorologicalReport,
 } from "@/modules/reports/types/report.type.js";
+import {
+  computeAvailabilitySummary,
+  computeStationAvailability,
+} from "@/modules/reports/utils/report-availability.rules.js";
 import {
   DEFAULT_FORECAST_DAYS,
   DEFAULT_REPORT_PERIOD_DAYS,
@@ -75,10 +80,13 @@ export function getWeatherDescription(code: number | null): string | null {
   }
 }
 
+export const DEFAULT_OFFLINE_THRESHOLD_MINUTES = 15;
+
 export class GenerateReportService {
   constructor(
     private readonly repository: ReportRepository,
     private readonly clock: Clock = () => new Date(),
+    private readonly offlineThresholdMinutes: number = DEFAULT_OFFLINE_THRESHOLD_MINUTES,
   ) {}
 
   async execute(input: GenerateReportInput): Promise<MeteorologicalReport> {
@@ -154,6 +162,18 @@ export class GenerateReportService {
           stationId: filters.station_id,
           propertyId: filters.property_id,
           normalizedPeriod: filters.period,
+          generatedAt,
+          period,
+          stationScope,
+          propertyScope,
+        });
+
+      case "availability":
+        return this.generateAvailabilityReport({
+          stationId: filters.station_id,
+          propertyId: filters.property_id,
+          normalizedPeriod: filters.period,
+          referenceNow,
           generatedAt,
           period,
           stationScope,
@@ -374,6 +394,92 @@ export class GenerateReportService {
       property: params.propertyScope,
       total_alerts: alerts.length,
       alerts,
+    };
+  }
+
+  private async generateAvailabilityReport(params: {
+    stationId?: number | undefined;
+    propertyId?: number | undefined;
+    normalizedPeriod: NormalizedReportPeriod;
+    referenceNow: Date;
+    generatedAt: string;
+    period: { from: string; to: string };
+    stationScope: { id: number; name: string } | null;
+    propertyScope: { id: number; name: string } | null;
+  }): Promise<AvailabilityReport> {
+    const [stations, readingCounts, occurrences, alertIntervals] =
+      await Promise.all([
+        this.repository.getStationsForAvailability({
+          station_id: params.stationId,
+          property_id: params.propertyId,
+        }),
+        this.repository.getStationReadingCounts({
+          station_id: params.stationId,
+          property_id: params.propertyId,
+          from_unix: params.normalizedPeriod.from_unix,
+          to_unix: params.normalizedPeriod.to_unix,
+        }),
+        this.repository.getStationOccurrences({
+          station_id: params.stationId,
+          property_id: params.propertyId,
+          from_date: params.normalizedPeriod.from,
+          to_date: params.normalizedPeriod.to,
+        }),
+        this.repository.getStationAlertIntervals({
+          station_id: params.stationId,
+          property_id: params.propertyId,
+          from_date: params.normalizedPeriod.from,
+          to_date: params.normalizedPeriod.to,
+        }),
+      ]);
+
+    const readingsByStation = new Map<number, number>(
+      readingCounts.map((row) => [row.station_id, row.total_readings]),
+    );
+
+    const occurrencesByStation = new Map<number, typeof occurrences>();
+    for (const occ of occurrences) {
+      const list = occurrencesByStation.get(occ.station_id) ?? [];
+      list.push(occ);
+      occurrencesByStation.set(occ.station_id, list);
+    }
+
+    const alertsByStation = new Map<number, typeof alertIntervals>();
+    for (const alert of alertIntervals) {
+      const list = alertsByStation.get(alert.station_id) ?? [];
+      list.push(alert);
+      alertsByStation.set(alert.station_id, list);
+    }
+
+    const stationItems = stations
+      .map((station) =>
+        computeStationAvailability({
+          station,
+          totalReadings: readingsByStation.get(station.id) ?? 0,
+          occurrences: occurrencesByStation.get(station.id) ?? [],
+          alertIntervals: alertsByStation.get(station.id) ?? [],
+          periodStart: params.normalizedPeriod.from,
+          periodEnd: params.normalizedPeriod.to,
+          referenceNow: params.referenceNow,
+          offlineThresholdMinutes: this.offlineThresholdMinutes,
+        }),
+      )
+      .sort(
+        (a, b) =>
+          a.station_name.localeCompare(b.station_name) ||
+          a.station_id - b.station_id,
+      );
+
+    return {
+      report_type: "availability",
+      generated_at: params.generatedAt,
+      period: params.period,
+      station: params.stationScope
+        ? { id: params.stationScope.id, name: params.stationScope.name }
+        : null,
+      property: params.propertyScope,
+      summary: computeAvailabilitySummary(stationItems),
+      stations: stationItems,
     };
   }
 }
