@@ -304,7 +304,7 @@ describe("Regras de Exportação de Relatórios (report-export.rules)", () => {
         appError.message,
         "Mensagem deve indicar os tipos canônicos aceitos em report_type",
       ).toContain(
-        "o campo 'report_type' deve ser 'history', 'forecast' ou 'alerts'.",
+        "o campo 'report_type' deve ser 'history', 'forecast', 'alerts' ou 'availability'.",
       );
     });
 
@@ -1149,6 +1149,130 @@ describe("Regras de Exportação de Relatórios (report-export.rules)", () => {
       expect(
         buildExportContentDisposition('nome"injetado\r\nmalicioso\\.csv'),
       ).toBe('attachment; filename="nome_injetado__malicioso_.csv"');
+    });
+  });
+
+  describe("8. Exportação do relatório de Disponibilidade e Saúde (availability)", () => {
+    it("prepara, formata CSV/JSON e gera nome de arquivo padronizado para availability", () => {
+      const availabilityReport = {
+        report_type: "availability" as const,
+        generated_at: "2026-11-01T12:00:00.000Z",
+        period: {
+          from: "2026-10-25T00:00:00.000Z",
+          to: "2026-11-01T23:59:59.999Z",
+        },
+        station: null,
+        property: { id: 10, name: "Fazenda Boa Vista" },
+        summary: {
+          total_stations: 2,
+          online_stations: 1,
+          offline_stations: 1,
+          alert_stations: 0,
+          avg_online_percentage: 45,
+          total_readings: 150,
+          total_occurrences: 2,
+        },
+        stations: [
+          {
+            station_id: 2,
+            station_name: "Estação Sul",
+            property_id: 10,
+            property_name: "Fazenda Boa Vista",
+            current_status: "Offline" as const,
+            last_communication_at: null,
+            total_readings: 0,
+            total_occurrences: 1,
+            communication_failures: 1,
+            out_of_range_occurrences: 0,
+            total_alerts: 0,
+            online_minutes: 0,
+            offline_minutes: 10080,
+            alert_minutes: 0,
+            online_percentage: 0,
+            offline_percentage: 100,
+            alert_percentage: 0,
+          },
+          {
+            station_id: 1,
+            station_name: "Estação Norte",
+            property_id: 10,
+            property_name: "Fazenda Boa Vista",
+            current_status: "Online" as const,
+            last_communication_at: "2026-11-01T11:55:00.000Z",
+            total_readings: 150,
+            total_occurrences: 1,
+            communication_failures: 0,
+            out_of_range_occurrences: 1,
+            total_alerts: 0,
+            online_minutes: 9072,
+            offline_minutes: 0,
+            alert_minutes: 1008,
+            online_percentage: 90,
+            offline_percentage: 0,
+            alert_percentage: 10,
+          },
+        ],
+      };
+
+      const csvResult = exportReport({
+        report: availabilityReport,
+        format: "csv",
+      });
+      expect(csvResult.filename).toBe(
+        "relatorio-disponibilidade-propriedade-10-2026-10-25_a_2026-11-01.csv",
+      );
+      expect(csvResult.totalRecords).toBe(2);
+      expect(csvResult.content).toContain('"Estação";"Propriedade"');
+      expect(csvResult.content).toContain('"Sem comunicação"');
+
+      const jsonResult = exportReport({
+        report: availabilityReport,
+        format: "json",
+      });
+      const parsed = JSON.parse(jsonResult.content) as Record<string, unknown>;
+      expect(parsed.report_type).toBe("availability");
+      expect(parsed.total_records).toBe(2);
+      expect(parsed.filters).toEqual({
+        report_type: "availability",
+        period: availabilityReport.period,
+        station: null,
+        property: { id: 10, name: "Fazenda Boa Vista" },
+      });
+    });
+
+    it("lança EmptyReportExportError quando availability não possui estações e allowEmpty não é true", () => {
+      const emptyAvailability = {
+        report_type: "availability" as const,
+        generated_at: "2026-11-01T12:00:00.000Z",
+        period: {
+          from: "2026-10-25T00:00:00.000Z",
+          to: "2026-11-01T23:59:59.999Z",
+        },
+        station: null,
+        property: null,
+        summary: {
+          total_stations: 0,
+          online_stations: 0,
+          offline_stations: 0,
+          alert_stations: 0,
+          avg_online_percentage: 0,
+          total_readings: 0,
+          total_occurrences: 0,
+        },
+        stations: [],
+      };
+
+      expect(() =>
+        exportReport({ report: emptyAvailability, format: "json" }),
+      ).toThrow(EmptyReportExportError);
+
+      const allowed = exportReport({
+        report: emptyAvailability,
+        format: "json",
+        allowEmpty: true,
+      });
+      expect(allowed.isEmpty).toBe(true);
+      expect(allowed.totalRecords).toBe(0);
     });
   });
 });

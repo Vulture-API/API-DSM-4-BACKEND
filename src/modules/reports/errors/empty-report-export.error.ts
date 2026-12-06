@@ -5,6 +5,7 @@ const REPORT_LABELS: Record<ExportedReportFilters["report_type"], string> = {
   history: "histórico",
   forecast: "previsões",
   alerts: "alertas",
+  availability: "disponibilidade e saúde das estações",
 };
 
 /** Converte data ISO ('YYYY-MM-DD' ou timestamp ISO) para o padrão brasileiro 'DD/MM/YYYY'. */

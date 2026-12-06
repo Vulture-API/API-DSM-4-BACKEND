@@ -866,4 +866,132 @@ describe("GenerateReportService", () => {
       expect(mismatched.readings).toEqual([]);
     });
   });
+
+  describe("Geração do relatório de Disponibilidade e Saúde das Estações (availability)", () => {
+    it("consolida status, leituras, ocorrências, última comunicação e percentuais no período", async () => {
+      repository.stations[0]!.last_communication_at =
+        "2026-11-01T11:55:00.000Z";
+      repository.stations[0]!.active_alerts = 0;
+      repository.stations[1]!.last_communication_at = null;
+      repository.stations[1]!.active_alerts = 0;
+      repository.stations.push({
+        id: 3,
+        name: "Estação Leste",
+        latitude: -23.2,
+        longitude: -45.9,
+        property_id: 20,
+        property_name: "Fazenda Bela Vista",
+        last_communication_at: "2026-11-01T11:58:00.000Z",
+        active_alerts: 1,
+      });
+
+      const readingTime = Math.floor(
+        Date.parse("2026-10-28T06:00:00.000Z") / 1000,
+      );
+      repository.readings = [
+        {
+          id: 1,
+          station_id: 1,
+          sensor_id: 101,
+          sensor_type_id: 1,
+          sensor_type: "Temperatura",
+          unit_of_measure: "°C",
+          value: 25,
+          unix_time: readingTime,
+          data_consistent: true,
+        },
+        {
+          id: 2,
+          station_id: 1,
+          sensor_id: 101,
+          sensor_type_id: 1,
+          sensor_type: "Temperatura",
+          unit_of_measure: "°C",
+          value: 26,
+          unix_time: readingTime + 60,
+          data_consistent: true,
+        },
+      ];
+
+      repository.occurrences = [
+        {
+          id: 10,
+          station_id: 1,
+          type: "COMMUNICATION_FAILURE",
+          status: "RESOLVED",
+          detected_at: "2026-10-28T00:00:00.000Z",
+          resolved_at: "2026-10-28T06:00:00.000Z",
+        },
+      ];
+      repository.alertIntervals = [
+        {
+          id: 20,
+          station_id: 3,
+          triggered_at: "2026-10-28T06:00:00.000Z",
+          acknowledged_at: null,
+        },
+      ];
+
+      const report = await service.execute({
+        type: "disponibilidade",
+        from: "2026-10-28T00:00:00.000Z",
+        to: "2026-10-28T12:00:00.000Z",
+      });
+
+      expect(report.report_type).toBe("availability");
+      if (report.report_type !== "availability") {
+        throw new Error("Esperado availability");
+      }
+
+      expect(report.summary).toEqual({
+        total_stations: 3,
+        online_stations: 1,
+        offline_stations: 1,
+        alert_stations: 1,
+        avg_online_percentage: 33.33,
+        total_readings: 2,
+        total_occurrences: 1,
+      });
+
+      const norte = report.stations.find((s) => s.station_id === 1);
+      expect(norte).toMatchObject({
+        current_status: "Online",
+        total_readings: 2,
+        total_occurrences: 1,
+        communication_failures: 1,
+        offline_percentage: 50,
+        online_percentage: 50,
+        last_communication_at: "2026-11-01T11:55:00.000Z",
+      });
+
+      const sul = report.stations.find((s) => s.station_id === 2);
+      expect(sul).toMatchObject({
+        current_status: "Offline",
+        total_readings: 0,
+        offline_percentage: 100,
+        online_percentage: 0,
+        last_communication_at: null,
+      });
+    });
+
+    it("aplica filtros por propriedade e estação e trata cenário sem estações sem erro", async () => {
+      const byProperty = await service.execute({
+        type: "saúde",
+        property_id: 20,
+        from: "2026-10-28",
+        to: "2026-10-28",
+      });
+
+      expect(byProperty.report_type).toBe("availability");
+      if (byProperty.report_type !== "availability") {
+        throw new Error("Esperado availability");
+      }
+      expect(byProperty.property).toEqual({
+        id: 20,
+        name: "Fazenda Bela Vista",
+      });
+      expect(byProperty.stations).toEqual([]);
+      expect(byProperty.summary.total_stations).toBe(0);
+    });
+  });
 });

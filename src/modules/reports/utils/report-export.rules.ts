@@ -3,6 +3,7 @@ import { InvalidExportFormatError } from "@/modules/reports/errors/invalid-expor
 import { InvalidExportReportPayloadError } from "@/modules/reports/errors/invalid-export-report-payload.error.js";
 import type {
   AlertsReport,
+  AvailabilityReport,
   CanonicalReportType,
   ForecastReport,
   HistoryReport,
@@ -46,6 +47,7 @@ const REPORT_TYPE_SLUGS: Record<CanonicalReportType, string> = {
   history: "historico",
   forecast: "previsao",
   alerts: "alertas",
+  availability: "disponibilidade",
 };
 
 const HISTORY_COLUMNS = [
@@ -86,6 +88,25 @@ const ALERTS_COLUMNS = [
   "Unidade",
   "Disparado Em",
   "Status",
+];
+
+const AVAILABILITY_COLUMNS = [
+  "ID Estação",
+  "Estação",
+  "Propriedade",
+  "Status Atual",
+  "Última Comunicação",
+  "Total de Leituras",
+  "Ocorrências/Falhas",
+  "Falhas de Comunicação",
+  "Fora de Faixa",
+  "Alertas no Período",
+  "Tempo Online (min)",
+  "Tempo Offline (min)",
+  "Tempo em Alerta (min)",
+  "Online (%)",
+  "Offline (%)",
+  "Com Alerta (%)",
 ];
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -150,10 +171,11 @@ export function validateReportForExport(
   if (
     reportType !== "history" &&
     reportType !== "forecast" &&
-    reportType !== "alerts"
+    reportType !== "alerts" &&
+    reportType !== "availability"
   ) {
     throw new InvalidExportReportPayloadError(
-      "o campo 'report_type' deve ser 'history', 'forecast' ou 'alerts'.",
+      "o campo 'report_type' deve ser 'history', 'forecast', 'alerts' ou 'availability'.",
     );
   }
 
@@ -208,6 +230,12 @@ export function validateReportForExport(
   if (reportType === "alerts" && !Array.isArray(rawReport.alerts)) {
     throw new InvalidExportReportPayloadError(
       "o relatório de alertas deve conter uma lista válida em 'alerts'.",
+    );
+  }
+
+  if (reportType === "availability" && !Array.isArray(rawReport.stations)) {
+    throw new InvalidExportReportPayloadError(
+      "o relatório de disponibilidade e saúde deve conter uma lista válida em 'stations'.",
     );
   }
 
@@ -308,6 +336,35 @@ function prepareAlertsRows(report: AlertsReport): PreparedReportRow[] {
     }));
 }
 
+function prepareAvailabilityRows(
+  report: AvailabilityReport,
+): PreparedReportRow[] {
+  return [...report.stations]
+    .sort(
+      (a, b) =>
+        a.station_name.localeCompare(b.station_name) ||
+        a.station_id - b.station_id,
+    )
+    .map((station) => ({
+      "ID Estação": station.station_id,
+      Estação: station.station_name,
+      Propriedade: station.property_name,
+      "Status Atual": station.current_status,
+      "Última Comunicação": station.last_communication_at ?? "Sem comunicação",
+      "Total de Leituras": station.total_readings,
+      "Ocorrências/Falhas": station.total_occurrences,
+      "Falhas de Comunicação": station.communication_failures,
+      "Fora de Faixa": station.out_of_range_occurrences,
+      "Alertas no Período": station.total_alerts,
+      "Tempo Online (min)": station.online_minutes,
+      "Tempo Offline (min)": station.offline_minutes,
+      "Tempo em Alerta (min)": station.alert_minutes,
+      "Online (%)": station.online_percentage,
+      "Offline (%)": station.offline_percentage,
+      "Com Alerta (%)": station.alert_percentage,
+    }));
+}
+
 /** Prepara estrutura tabular normalizada e filtros preservados para exportação. */
 export function prepareReportForExport(
   rawReport: MeteorologicalReport,
@@ -340,6 +397,19 @@ export function prepareReportForExport(
       generatedAt: report.generated_at,
       filters,
       columns: [...FORECAST_COLUMNS],
+      rows,
+      totalRecords: rows.length,
+      isEmpty: rows.length === 0,
+    };
+  }
+
+  if (report.report_type === "availability") {
+    const rows = prepareAvailabilityRows(report);
+    return {
+      reportType: "availability",
+      generatedAt: report.generated_at,
+      filters,
+      columns: [...AVAILABILITY_COLUMNS],
       rows,
       totalRecords: rows.length,
       isEmpty: rows.length === 0,

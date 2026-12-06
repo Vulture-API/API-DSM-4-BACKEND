@@ -21,9 +21,14 @@ import { GenerateReportService } from "@/modules/reports/services/generate-repor
 export function buildReportRoutes(
   repository: ReportRepository,
   clock?: () => Date,
+  offlineThresholdMinutes?: number,
 ): FastifyPluginAsyncZod {
   return async (app) => {
-    const generateReportService = new GenerateReportService(repository, clock);
+    const generateReportService = new GenerateReportService(
+      repository,
+      clock,
+      offlineThresholdMinutes,
+    );
     const exportReportService = new ExportReportService(generateReportService);
     const controller = new ReportController(
       generateReportService,
